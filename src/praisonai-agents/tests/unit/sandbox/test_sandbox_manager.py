@@ -231,7 +231,7 @@ class TestSetupHints:
         """Everything installed, nothing configured, whatever this machine has."""
         monkeypatch.setattr(f"{self.BRIDGE}.sandbox_package_available", lambda: True)
         monkeypatch.setattr(f"{self.BRIDGE}._package_installed", lambda name: True)
-        for key in ("E2B_API_KEY", "NOVITA_API_KEY", "DAYTONA_API_KEY"):
+        for key in ("E2B_API_KEY", "NOVITA_API_KEY", "DAYTONA_API_KEY", "TANGLE_API_KEY"):
             monkeypatch.delenv(key, raising=False)
 
     @staticmethod
@@ -244,6 +244,7 @@ class TestSetupHints:
         ("e2b", "e2b_code_interpreter"),
         ("novita", "novita_sandbox"),
         ("daytona", "daytona_sdk"),
+        ("tangle", "tangle_sandbox"),
         ("modal", "modal"),
         ("ssh", "asyncssh"),
         ("sandlock", "sandlock"),
@@ -258,6 +259,7 @@ class TestSetupHints:
         ("e2b", "E2B_API_KEY"),
         ("novita", "NOVITA_API_KEY"),
         ("daytona", "DAYTONA_API_KEY"),
+        ("tangle", "TANGLE_API_KEY"),
     ])
     def test_missing_or_blank_key(self, monkeypatch, name, key):
         assert self.hint(name) == f"set {key}"

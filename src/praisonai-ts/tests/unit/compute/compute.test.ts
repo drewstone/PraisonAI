@@ -111,7 +111,7 @@ describe('LocalCompute', () => {
 
 describe('the registry', () => {
   it('ships local, docker and the cloud providers', () => {
-    expect(listComputeProviders()).toEqual(['daytona', 'docker', 'e2b', 'local', 'modal']);
+    expect(listComputeProviders()).toEqual(['daytona', 'docker', 'e2b', 'local', 'modal', 'tangle']);
   });
 
   it('resolves a name to a provider', () => {

@@ -1,0 +1,217 @@
+"""Unit tests for the Tangle sandbox and compute providers."""
+
+from __future__ import annotations
+
+import os
+import sys
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+
+from praisonai_sandbox._tangle import create_kwargs, environment_from_image
+from praisonai_sandbox.compute.tangle import TangleCompute
+from praisonai_sandbox.tangle import TangleSandbox
+from praisonaiagents.managed.protocols import ComputeConfig
+from praisonaiagents.sandbox import ResourceLimits, SandboxStatus
+
+
+def _exec_result(stdout="", stderr="", exit_code=0):
+    return SimpleNamespace(stdout=stdout, stderr=stderr, exit_code=exit_code)
+
+
+class TestTangleHelpers:
+    def test_default_image_is_left_unset(self):
+        assert environment_from_image("python:3.12-slim") is None
+        assert environment_from_image("universal") == "universal"
+        assert environment_from_image("node:24-alpine") == "node:24-alpine"
+
+    def test_create_kwargs_use_documented_fields(self):
+        kwargs = create_kwargs(
+            name="job",
+            image="universal",
+            env={"A": "1"},
+            cpu=2,
+            memory_mb=4096,
+            idle_timeout_s=120,
+            networking={"type": "none"},
+            runtime="firecracker",
+        )
+        assert kwargs["agent"] is False
+        assert kwargs["name"] == "job"
+        assert kwargs["environment"] == "universal"
+        assert kwargs["env"] == {"A": "1"}
+        assert kwargs["idle_timeout_seconds"] == 120
+        assert kwargs["delete_after_stopped_seconds"] == 120
+        assert kwargs["runtime"] == "firecracker"
+        assert kwargs["resources"].cpu_cores == 2
+        assert kwargs["resources"].memory_mb == 4096
+        assert kwargs["egress_policy"].mode == "blocked"
+
+
+class TestTangleSandbox:
+    def test_init_defaults(self):
+        sandbox = TangleSandbox()
+        assert sandbox.sandbox_type == "tangle"
+        assert not sandbox._is_running
+
+    def test_is_available_without_key(self):
+        with patch.dict(os.environ, {}, clear=True):
+            assert TangleSandbox().is_available is False
+
+    @patch.dict(os.environ, {"TANGLE_API_KEY": "sk-tan-test"})
+    def test_is_available_with_key_and_sdk(self):
+        assert TangleSandbox().is_available is True
+
+    @pytest.mark.asyncio
+    async def test_start_not_available(self):
+        sandbox = TangleSandbox()
+        with patch("praisonai_sandbox.tangle.TangleSandbox.is_available", False):
+            with pytest.raises(RuntimeError, match="Tangle is not available"):
+                await sandbox.start()
+
+    @pytest.mark.asyncio
+    @patch.dict(os.environ, {"TANGLE_API_KEY": "sk-tan-test"})
+    async def test_start_creates_agentless_sandbox(self):
+        sandbox = TangleSandbox()
+        box = AsyncMock()
+        box.exec = AsyncMock(return_value=_exec_result())
+        client = MagicMock()
+        client.create = AsyncMock(return_value=box)
+        client.close = AsyncMock()
+
+        with patch("tangle_sandbox.AsyncSandbox", return_value=client) as ctor:
+            await sandbox.start()
+
+        ctor.assert_called_once()
+        kwargs = client.create.await_args.kwargs
+        assert kwargs["agent"] is False
+        assert sandbox._is_running
+        assert sandbox._sandbox is box
+
+    @pytest.mark.asyncio
+    async def test_execute_python(self):
+        sandbox = TangleSandbox()
+        sandbox._is_running = True
+        box = AsyncMock()
+        box.exec = AsyncMock(return_value=_exec_result(stdout="tangle-ok\n"))
+        sandbox._sandbox = box
+
+        result = await sandbox.execute("print('tangle-ok')", language="python")
+        assert result.status == SandboxStatus.COMPLETED
+        assert "tangle-ok" in result.stdout
+        command = box.exec.await_args.args[0]
+        assert command.startswith("python3 -c ")
+
+    @pytest.mark.asyncio
+    async def test_failing_command_keeps_exit_code(self):
+        sandbox = TangleSandbox()
+        sandbox._is_running = True
+        box = AsyncMock()
+        box.exec = AsyncMock(return_value=_exec_result(stdout="nope\n", exit_code=3))
+        sandbox._sandbox = box
+
+        result = await sandbox.run_command("false")
+        assert result.status == SandboxStatus.FAILED
+        assert result.exit_code == 3
+
+    @pytest.mark.asyncio
+    async def test_timeout_uses_sdk_timeout_error(self):
+        sandbox = TangleSandbox()
+        sandbox._is_running = True
+        box = AsyncMock()
+
+        class TimeoutError(Exception):
+            code = "TIMEOUT"
+
+        TimeoutError.__module__ = "tangle_sandbox.errors"
+        box.exec = AsyncMock(side_effect=TimeoutError("command timed out"))
+        sandbox._sandbox = box
+
+        result = await sandbox.run_command("sleep 100", limits=ResourceLimits(timeout_seconds=1))
+        assert result.status == SandboxStatus.TIMEOUT
+
+    @pytest.mark.asyncio
+    async def test_files(self):
+        sandbox = TangleSandbox()
+        sandbox._is_running = True
+        box = AsyncMock()
+        box.write = AsyncMock()
+        box.fs = MagicMock()
+        box.fs.upload_data = AsyncMock()
+        box.fs.download = AsyncMock(return_value=b"hello")
+        box.fs.list = AsyncMock(
+            return_value=[SimpleNamespace(path="/workspace/a.txt", name="a.txt")]
+        )
+        sandbox._sandbox = box
+
+        assert await sandbox.write_file("/workspace/a.txt", "hello") is True
+        box.write.assert_awaited_once_with("/workspace/a.txt", "hello")
+        assert await sandbox.write_file("/workspace/a.bin", b"\x00\x01") is True
+        box.fs.upload_data.assert_awaited()
+        assert await sandbox.read_file("/workspace/a.txt") == "hello"
+        assert await sandbox.list_files("/workspace") == ["/workspace/a.txt"]
+
+    @pytest.mark.asyncio
+    async def test_stop_deletes_sandbox(self):
+        sandbox = TangleSandbox()
+        box = AsyncMock()
+        client = AsyncMock()
+        sandbox._sandbox = box
+        sandbox._client = client
+        sandbox._is_running = True
+
+        await sandbox.stop()
+        box.delete.assert_awaited_once()
+        client.close.assert_awaited_once()
+        assert not sandbox._is_running
+
+    def test_get_status(self):
+        with patch.dict(os.environ, {"TANGLE_API_KEY": "sk-tan-test"}):
+            status = TangleSandbox().get_status()
+        assert status["type"] == "tangle"
+        assert status["api_key_set"] is True
+        assert status["running"] is False
+
+
+class TestTangleCompute:
+    def test_unavailable_without_key(self):
+        with patch.dict(os.environ, {}, clear=True):
+            assert TangleCompute().is_available is False
+
+    def test_provision_execute_shutdown(self):
+        compute = TangleCompute(api_key="sk-tan-test")
+        sandbox = MagicMock()
+        sandbox.id = "sbx_1"
+        sandbox.exec.return_value = _exec_result(stdout="4\n")
+        sandbox.fs.upload_data = MagicMock()
+        sandbox.fs.download = MagicMock(return_value=b"file")
+        client = MagicMock()
+        client.create.return_value = sandbox
+        compute._client = client
+
+        info = compute._provision_sync(
+            ComputeConfig(image="universal", cpu=2, memory_mb=2048, idle_timeout_s=90)
+        )
+        assert info.provider == "tangle"
+        assert info.instance_id.startswith("tangle_")
+        kwargs = client.create.call_args.kwargs
+        assert kwargs["agent"] is False
+        assert kwargs["environment"] == "universal"
+        assert kwargs["resources"].cpu_cores == 2
+        assert kwargs["idle_timeout_seconds"] == 90
+
+        result = compute._execute_sync(info.instance_id, "python3 -c 'print(2+2)'", 30)
+        assert result["exit_code"] == 0
+        assert "4" in result["stdout"]
+        sandbox.exec.assert_called()
+        assert sandbox.exec.call_args.kwargs["timeout_ms"] == 30000
+
+        compute._shutdown_sync(info.instance_id)
+        sandbox.delete.assert_called_once()
+        assert info.instance_id not in compute._sandboxes
+
+    def test_missing_instance(self):
+        compute = TangleCompute(api_key="sk-tan-test")
+        result = compute._execute_sync("missing", "true", 5)
+        assert result["exit_code"] == -1

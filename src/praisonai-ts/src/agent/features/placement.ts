@@ -83,7 +83,7 @@ const managedRuntimes = new Map<string, (defaults?: ManagedRuntimeDefaults) => M
 ]);
 const toolPlaces = new Map<string, () => ToolPlaceLike>([
   ['local', () => builtinToolPlace('local')],
-  ...(['docker', 'daytona', 'e2b', 'modal'] as const).map((name): [string, () => ToolPlaceLike] => [name, () => builtinToolPlace(name)]),
+  ...(['docker', 'daytona', 'e2b', 'modal', 'tangle'] as const).map((name): [string, () => ToolPlaceLike] => [name, () => builtinToolPlace(name)]),
 ]);
 
 /**
@@ -91,7 +91,7 @@ const toolPlaces = new Map<string, () => ToolPlaceLike>([
  * loads the real one when a tool first needs it, through a dynamic import, so
  * nothing of compute/ is on the static graph that a phone or browser loads.
  */
-function builtinToolPlace(placeName: 'local' | 'docker' | 'daytona' | 'e2b' | 'modal') {
+function builtinToolPlace(placeName: 'local' | 'docker' | 'daytona' | 'e2b' | 'modal' | 'tangle') {
   const commands: Record<string, string> = {};
   let real: Promise<import('../../compute/tool-place').ComputeToolPlace> | undefined;
   return {

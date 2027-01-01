@@ -268,8 +268,8 @@ export interface AgentOptions {
    * safety rules; a `Rule[]`, settings or a `RulesManager` bring your own. An answer that breaks a blocking rule throws.
    */
   rules?: boolean | Rule[] | (RulesManagerConfig & ProjectInstructionsConfig) | RulesManager;
-  /** Where `executeCode()` runs code: `true` (a separate process), `'docker'`, `'e2b'`, `'daytona'`, `'modal'` or `{ sandboxType, timeout, ... }`. Default: `executeCode()` refuses. */
-  sandbox?: boolean | 'docker' | 'e2b' | 'daytona' | 'modal' | (string & {}) | Record<string, unknown>;
+  /** Where `executeCode()` runs code: `true` (a separate process), `'docker'`, `'e2b'`, `'daytona'`, `'modal'`, `'tangle'` or `{ sandboxType, timeout, ... }`. Default: `executeCode()` refuses. */
+  sandbox?: boolean | 'docker' | 'e2b' | 'daytona' | 'modal' | 'tangle' | (string & {}) | Record<string, unknown>;
 
   // ---- More about its prompt ----
 

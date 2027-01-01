@@ -26,6 +26,7 @@ _PROVIDERS = {
     "daytona": ("praisonai_sandbox.compute.daytona", "DaytonaCompute"),
     "flyio": ("praisonai_sandbox.compute.flyio", "FlyioCompute"),
     "tenki": ("praisonai_sandbox.compute.tenki", "TenkiCompute"),
+    "tangle": ("praisonai_sandbox.compute.tangle", "TangleCompute"),
 }
 
 # What to actually type when a provider is missing. Every name here must point
@@ -52,6 +53,7 @@ _EXTRA_HINTS = {
     # variable so a child process inherits it -- a bare assignment would not.
     "flyio": "export FLY_API_TOKEN=... (see https://fly.io/docs/flyctl/auth-token)",
     "tenki": "pip install 'praisonai-sandbox[tenki]'",
+    "tangle": "pip install 'praisonai-sandbox[tangle]'",
 }
 
 

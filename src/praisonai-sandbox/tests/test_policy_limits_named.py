@@ -15,7 +15,7 @@ def _remote(name, config):
     return SandboxRegistry.default().resolve(name)(config=config)
 
 
-REMOTE = ["e2b", "novita", "daytona", "modal", "ssh"]
+REMOTE = ["e2b", "novita", "daytona", "modal", "ssh", "tangle"]
 
 
 @pytest.mark.parametrize("name", REMOTE)

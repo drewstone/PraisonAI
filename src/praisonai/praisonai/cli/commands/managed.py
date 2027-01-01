@@ -1126,7 +1126,7 @@ def _ps_providers() -> tuple:
 
         return tuple(p for p in available_providers() if p not in _PS_EXCLUDED)
     except Exception:
-        return ("docker", "e2b", "modal", "daytona", "flyio", "tenki")
+        return ("docker", "e2b", "modal", "daytona", "flyio", "tenki", "tangle")
 
 
 #: Optional override (tests patch it); ``None`` polls the live registry on each

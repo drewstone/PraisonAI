@@ -1,7 +1,7 @@
 """
 Sandbox implementations for PraisonAI.
 
-Provides Docker, subprocess, sandlock, SSH, Modal, Daytona, E2B, and Novita sandbox for safe code execution.
+Provides Docker, subprocess, sandlock, SSH, Modal, Daytona, E2B, Novita, and Tangle sandbox for safe code execution.
 """
 
 from typing import TYPE_CHECKING
@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from .daytona import DaytonaSandbox
     from .e2b import E2BSandbox
     from .novita import NovitaSandbox
+    from .tangle import TangleSandbox
     from .gui_desktop import GuiDesktopConfig, DockerGuiSandbox, LumeVmSandbox
 
 
@@ -46,6 +47,9 @@ def __getattr__(name: str):
     if name == "NovitaSandbox":
         from .novita import NovitaSandbox
         return NovitaSandbox
+    if name == "TangleSandbox":
+        from .tangle import TangleSandbox
+        return TangleSandbox
     if name in ("GuiDesktopConfig", "DockerGuiSandbox", "LumeVmSandbox"):
         from . import gui_desktop
         return getattr(gui_desktop, name)
@@ -61,6 +65,7 @@ __all__ = [
     "DaytonaSandbox",
     "E2BSandbox",
     "NovitaSandbox",
+    "TangleSandbox",
     "GuiDesktopConfig",
     "DockerGuiSandbox",
     "LumeVmSandbox",

@@ -1393,13 +1393,13 @@ def ManagedAgent(
     - provider="anthropic" → HostedAgent(provider="anthropic", ...)
     - provider in {"openai","gemini","ollama","local"} → LocalAgent(...)
       (DeprecationWarning: "use LocalAgent directly; put LLM name in model=")
-    - provider in {"e2b","modal","flyio","daytona","docker","tenki"} → emits a
+    - provider in {"e2b","modal","flyio","daytona","docker","tenki","tangle"} → emits a
       DeprecationWarning and delegates to LocalManagedAgent(compute=<provider>).
       (It does NOT raise; prefer LocalAgent(compute="...") directly.)
     
     Returns:
         An instance satisfying ``ManagedBackendProtocol``. Compute-provider
-        names ({"e2b","modal","flyio","daytona","docker","tenki"}) do NOT
+        names ({"e2b","modal","flyio","daytona","docker","tenki","tangle"}) do NOT
         raise — they emit a ``DeprecationWarning`` and delegate to
         ``LocalManagedAgent(compute=<provider>)``.
     """
@@ -1417,7 +1417,7 @@ def ManagedAgent(
         return AnthropicManagedAgent(provider=provider, **kwargs)
     
     # Compute provider names - maintain backward compatibility by passing to LocalManagedAgent
-    elif provider in {"e2b", "modal", "flyio", "daytona", "docker", "tenki"}:
+    elif provider in {"e2b", "modal", "flyio", "daytona", "docker", "tenki", "tangle"}:
         warnings.warn(
             f"ManagedAgent(provider='{provider}') for compute providers is deprecated. "
             f"Use LocalAgent(tools_run_on='{provider}', config=LocalAgentConfig(...)) instead.",

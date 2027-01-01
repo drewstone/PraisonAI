@@ -1,5 +1,5 @@
 /**
- * Run `agent.executeCode()` on a compute provider: `sandbox: 'docker'`, `'e2b'`, `'daytona'`, `'modal'`.
+ * Run `agent.executeCode()` on a compute provider: `sandbox: 'docker'`, `'e2b'`, `'daytona'`, `'modal'`, `'tangle'`.
  *
  * Each call gets a new instance and ends it, as Python's `SandboxManager` does,
  * so nothing is left running. With `persistFiles` one instance is kept, and its
