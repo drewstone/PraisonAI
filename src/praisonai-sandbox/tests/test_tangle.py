@@ -9,7 +9,13 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from praisonai_sandbox._tangle import create_kwargs, environment_from_image
+from praisonai_sandbox._tangle import (
+    create_kwargs,
+    environment_from_image,
+    fs_path,
+    needs_spawn,
+    workdir_for,
+)
 from praisonai_sandbox.compute.tangle import TangleCompute
 from praisonai_sandbox.tangle import TangleSandbox
 from praisonaiagents.managed.protocols import ComputeConfig
@@ -47,6 +53,39 @@ class TestTangleHelpers:
         assert kwargs["resources"].cpu_cores == 2
         assert kwargs["resources"].memory_mb == 4096
         assert kwargs["egress_policy"].mode == "blocked"
+        assert "privilege" not in kwargs
+
+    def test_default_workdir_is_home_agent(self):
+        assert workdir_for("/workspace") == "/home/agent"
+        assert workdir_for("/home/agent") == "/home/agent"
+        assert workdir_for("/opt/job") == "/opt/job"
+
+    def test_fs_paths_stay_under_home_agent(self):
+        assert fs_path("/workspace/a.txt") == "/home/agent/a.txt"
+        assert fs_path("/") == "/home/agent"
+        assert fs_path("notes.md") == "/home/agent/notes.md"
+
+    def test_long_or_untimed_commands_use_spawn(self):
+        assert needs_spawn(60) is False
+        assert needs_spawn(600) is False
+        assert needs_spawn(601) is True
+        assert needs_spawn(0) is True
+        assert needs_spawn(None) is True
+
+
+class _AsyncLogs:
+    def __init__(self, entries):
+        self._entries = list(entries)
+
+    def __aiter__(self):
+        self._iter = iter(self._entries)
+        return self
+
+    async def __anext__(self):
+        try:
+            return next(self._iter)
+        except StopIteration:
+            raise StopAsyncIteration
 
 
 class TestTangleSandbox:
@@ -86,13 +125,17 @@ class TestTangleSandbox:
         ctor.assert_called_once()
         kwargs = client.create.await_args.kwargs
         assert kwargs["agent"] is False
+        assert "privilege" not in kwargs
+        box.exec.assert_not_awaited()
         assert sandbox._is_running
         assert sandbox._sandbox is box
 
     @pytest.mark.asyncio
     @patch.dict(os.environ, {"TANGLE_API_KEY": "sk-tan-test"})
     async def test_start_deletes_sandbox_when_workdir_setup_fails(self):
-        sandbox = TangleSandbox()
+        from praisonaiagents.sandbox import SandboxConfig
+
+        sandbox = TangleSandbox(config=SandboxConfig(sandbox_type="tangle", working_dir="/opt/job"))
         box = AsyncMock()
         box.exec = AsyncMock(side_effect=RuntimeError("mkdir failed"))
         box.delete = AsyncMock()
@@ -152,6 +195,27 @@ class TestTangleSandbox:
         assert result.status == SandboxStatus.TIMEOUT
 
     @pytest.mark.asyncio
+    async def test_long_command_uses_process_spawn(self):
+        sandbox = TangleSandbox()
+        sandbox._is_running = True
+        box = AsyncMock()
+        proc = AsyncMock()
+        proc.logs = lambda: _AsyncLogs([SimpleNamespace(type="stdout", data="done\n")])
+        proc.wait = AsyncMock(return_value=0)
+        box.process.spawn = AsyncMock(return_value=proc)
+        sandbox._sandbox = box
+
+        result = await sandbox.run_command(
+            "sleep 700", limits=ResourceLimits(timeout_seconds=700)
+        )
+        assert result.status == SandboxStatus.COMPLETED
+        assert "done" in result.stdout
+        box.exec.assert_not_awaited()
+        box.process.spawn.assert_awaited_once()
+        assert box.process.spawn.await_args.kwargs["timeout_ms"] == 700000
+        assert box.process.spawn.await_args.kwargs["cwd"] == "/home/agent"
+
+    @pytest.mark.asyncio
     async def test_files(self):
         sandbox = TangleSandbox()
         sandbox._is_running = True
@@ -161,16 +225,16 @@ class TestTangleSandbox:
         box.fs.upload_data = AsyncMock()
         box.fs.download = AsyncMock(return_value=b"hello")
         box.fs.list = AsyncMock(
-            return_value=[SimpleNamespace(path="/workspace/a.txt", name="a.txt")]
+            return_value=[SimpleNamespace(path="/home/agent/a.txt", name="a.txt")]
         )
         sandbox._sandbox = box
 
         assert await sandbox.write_file("/workspace/a.txt", "hello") is True
-        box.write.assert_awaited_once_with("/workspace/a.txt", "hello")
+        box.write.assert_awaited_once_with("/home/agent/a.txt", "hello")
         assert await sandbox.write_file("/workspace/a.bin", b"\x00\x01") is True
         box.fs.upload_data.assert_awaited()
         assert await sandbox.read_file("/workspace/a.txt") == "hello"
-        assert await sandbox.list_files("/workspace") == ["/workspace/a.txt"]
+        assert await sandbox.list_files("/workspace") == ["/home/agent/a.txt"]
 
     @pytest.mark.asyncio
     async def test_stop_deletes_sandbox(self):
@@ -220,12 +284,14 @@ class TestTangleCompute:
         assert kwargs["environment"] == "universal"
         assert kwargs["resources"].cpu_cores == 2
         assert kwargs["idle_timeout_seconds"] == 90
+        assert "privilege" not in kwargs
 
         result = compute._execute_sync(info.instance_id, "python3 -c 'print(2+2)'", 30)
         assert result["exit_code"] == 0
         assert "4" in result["stdout"]
         sandbox.exec.assert_called()
         assert sandbox.exec.call_args.kwargs["timeout_ms"] == 30000
+        assert sandbox.exec.call_args.kwargs["cwd"] == "/home/agent"
 
         compute._shutdown_sync(info.instance_id)
         sandbox.delete.assert_called_once()
@@ -235,7 +301,7 @@ class TestTangleCompute:
         compute = TangleCompute(api_key="sk-tan-test")
         sandbox = MagicMock()
         sandbox.id = "sbx_fail"
-        sandbox.exec.side_effect = RuntimeError("setup failed")
+        sandbox.process.spawn.side_effect = RuntimeError("setup failed")
         sandbox.delete = MagicMock()
         client = MagicMock()
         client.create.return_value = sandbox
@@ -262,7 +328,7 @@ class TestTangleCompute:
         local = tmp_path / "in.txt"
         local.write_bytes(b"payload")
         assert compute._upload_sync(info.instance_id, str(local), "/workspace/in.txt") is True
-        sandbox.fs.upload_data.assert_called_once_with("/workspace/in.txt", b"payload")
+        sandbox.fs.upload_data.assert_called_once_with("/home/agent/in.txt", b"payload")
 
         out = tmp_path / "out.txt"
         assert compute._download_sync(info.instance_id, "/workspace/in.txt", str(out)) is True
@@ -272,3 +338,24 @@ class TestTangleCompute:
         compute = TangleCompute(api_key="sk-tan-test")
         result = compute._execute_sync("missing", "true", 5)
         assert result["exit_code"] == -1
+
+    def test_long_command_uses_process_spawn(self):
+        compute = TangleCompute(api_key="sk-tan-test")
+        sandbox = MagicMock()
+        sandbox.id = "sbx_1"
+        proc = MagicMock()
+        proc.logs.return_value = [SimpleNamespace(type="stdout", data="late\n")]
+        proc.wait.return_value = 0
+        sandbox.process.spawn.return_value = proc
+        client = MagicMock()
+        client.create.return_value = sandbox
+        compute._client = client
+
+        info = compute._provision_sync(ComputeConfig())
+        result = compute._execute_sync(info.instance_id, "sleep 700", 700)
+        assert result["exit_code"] == 0
+        assert "late" in result["stdout"]
+        sandbox.exec.assert_not_called()
+        sandbox.process.spawn.assert_called_once()
+        assert sandbox.process.spawn.call_args.kwargs["timeout_ms"] == 700000
+        assert sandbox.process.spawn.call_args.kwargs["cwd"] == "/home/agent"

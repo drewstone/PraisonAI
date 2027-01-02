@@ -181,6 +181,7 @@ class SandboxConfig:
         """Create a Tangle sandbox configuration."""
         return cls(
             sandbox_type="tangle",
+            working_dir="/home/agent",
         )
 
     @classmethod

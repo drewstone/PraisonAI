@@ -30,7 +30,7 @@ result = await manager.run_code("print('hello')")
 ## Tangle sandbox
 
 Install `praisonai-sandbox[tangle]` and set `TANGLE_API_KEY`. The backend uses
-the published `tangle-sandbox` SDK (`AsyncSandbox` / `Sandbox`) against
+the published `tangle-sandbox` SDK 0.2.1 (`AsyncSandbox` / `Sandbox`) against
 `https://sandbox.tangle.tools`.
 
 ```python
@@ -43,8 +43,11 @@ result = await sandbox.execute("print('hello')")
 `TangleCompute` is the multi-instance provider for `tools_run_on="tangle"`.
 Create uses documented fields: `agent=False`, `environment`, `resources`,
 `idle_timeout_seconds`, `delete_after_stopped_seconds`, and `egress_policy`
-when networking is `none`. Commands use `exec`. Files use `write`, `read`,
-`fs.upload_data`, `fs.download` and `fs.list`.
+when networking is `none`. `privilege` is not sent: it is missing from
+`CreateSandboxOptions` in 0.2.1. Commands that finish within 600s use `exec`.
+Longer or untimed commands use `box.process.spawn`. The default working
+directory is `/home/agent`, which is the filesystem root 0.2.1 accepts.
+Files use `write`, `read`, `fs.upload_data`, `fs.download` and `fs.list`.
 
 TODO: Tangle durable coding-agent sessions (`prompt`, `dispatchPrompt`,
 `session`) are not mapped. PraisonAI's sandbox and compute protocols run

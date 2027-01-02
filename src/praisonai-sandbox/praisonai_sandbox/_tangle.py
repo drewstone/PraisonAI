@@ -17,6 +17,14 @@ from typing import Any, Dict, Optional
 
 INSTALL_HINT = 'pip install "praisonai-sandbox[tangle]"'
 DEFAULT_BASE_URL = "https://sandbox.tangle.tools"
+# tangle-sandbox 0.2.1: Python ``box.exec`` waits at most 600s. Longer or
+# untimed commands go through ``box.process.spawn``.
+EXEC_MAX_WAIT_S = 600
+# tangle-sandbox 0.2.1 filesystem calls are limited to this workspace root.
+DEFAULT_WORKDIR = "/home/agent"
+# PraisonAI's provider-agnostic workdir default. Tangle's workspace is
+# ``/home/agent``; an unchanged PraisonAI default maps there.
+PRAISONAI_DEFAULT_WORKDIR = "/workspace"
 # PraisonAI's provider-agnostic image default. Tangle's catalog default is
 # ``universal``; an unchanged PraisonAI default means "use Tangle's default".
 _PRAISONAI_DEFAULT_IMAGES = frozenset({"python:3.12-slim", "python:3.11-slim"})
@@ -117,6 +125,9 @@ def create_kwargs(
 
     ``agent=False`` starts a sandbox without a coding agent, which is what
     command execution needs. Documented in the Python SDK guide.
+
+    ``privilege`` is not a field of ``CreateSandboxOptions`` in
+    tangle-sandbox 0.2.1, so it is never sent.
     """
     kwargs: Dict[str, Any] = {"agent": False}
     if name:
@@ -158,3 +169,128 @@ def file_entry_path(entry: Any, directory: str) -> str:
     if directory in ("", ".", "/"):
         return str(name)
     return f"{directory.rstrip('/')}/{name}"
+
+
+def workdir_for(working_dir: Optional[str]) -> str:
+    """Map PraisonAI's default workdir onto Tangle's ``/home/agent`` workspace."""
+    if not working_dir or working_dir in (".", PRAISONAI_DEFAULT_WORKDIR, DEFAULT_WORKDIR):
+        return DEFAULT_WORKDIR
+    return working_dir
+
+
+def fs_path(path: Optional[str]) -> str:
+    """Map a PraisonAI path onto a filesystem path tangle-sandbox 0.2.1 accepts.
+
+    Filesystem calls are limited to ``/home/agent``. Relative paths, ``/``,
+    and the PraisonAI default ``/workspace`` prefix resolve under that root.
+    """
+    if not path or path in (".", "/", PRAISONAI_DEFAULT_WORKDIR):
+        return DEFAULT_WORKDIR
+    if path.startswith(PRAISONAI_DEFAULT_WORKDIR + "/"):
+        return DEFAULT_WORKDIR + path[len(PRAISONAI_DEFAULT_WORKDIR) :]
+    if path.startswith(DEFAULT_WORKDIR):
+        return path
+    if not path.startswith("/"):
+        return f"{DEFAULT_WORKDIR}/{path.lstrip('./')}"
+    return path
+
+
+def timeout_seconds_for(timeout: Optional[float]) -> Optional[float]:
+    """Return a positive timeout, or None when the command is untimed."""
+    if timeout is None:
+        return None
+    try:
+        value = float(timeout)
+    except (TypeError, ValueError):
+        return None
+    if value <= 0:
+        return None
+    return value
+
+
+def needs_spawn(timeout_s: Optional[float]) -> bool:
+    """True when ``box.exec`` cannot wait for this command on SDK 0.2.1."""
+    resolved = timeout_seconds_for(timeout_s)
+    return resolved is None or resolved > EXEC_MAX_WAIT_S
+
+
+def _collect_log_text(entries) -> tuple[str, str]:
+    stdout: list[str] = []
+    stderr: list[str] = []
+    for entry in entries:
+        kind = getattr(entry, "type", None)
+        data = getattr(entry, "data", "") or ""
+        if kind == "stdout":
+            stdout.append(data)
+        elif kind == "stderr":
+            stderr.append(data)
+    return "".join(stdout), "".join(stderr)
+
+
+class CommandResult:
+    """Minimal exec-shaped result used by both ``exec`` and ``process.spawn``."""
+
+    def __init__(self, stdout: str = "", stderr: str = "", exit_code: int = 0):
+        self.stdout = stdout
+        self.stderr = stderr
+        self.exit_code = exit_code
+
+
+async def run_async(
+    sandbox: Any,
+    command: str,
+    *,
+    cwd: Optional[str] = None,
+    env: Optional[Dict[str, str]] = None,
+    timeout_s: Optional[float] = None,
+) -> Any:
+    """Run ``command`` with ``exec`` or ``process.spawn`` as SDK 0.2.1 requires."""
+    resolved = timeout_seconds_for(timeout_s)
+    spawn_kwargs: Dict[str, Any] = {}
+    if cwd:
+        spawn_kwargs["cwd"] = cwd
+    if env:
+        spawn_kwargs["env"] = env
+    if needs_spawn(resolved):
+        if resolved is not None:
+            spawn_kwargs["timeout_ms"] = max(int(resolved), 1) * 1000
+        proc = await sandbox.process.spawn(command, **spawn_kwargs)
+        stdout_parts: list[str] = []
+        stderr_parts: list[str] = []
+        async for entry in proc.logs():
+            kind = getattr(entry, "type", None)
+            data = getattr(entry, "data", "") or ""
+            if kind == "stdout":
+                stdout_parts.append(data)
+            elif kind == "stderr":
+                stderr_parts.append(data)
+        exit_code = await proc.wait()
+        return CommandResult("".join(stdout_parts), "".join(stderr_parts), int(exit_code or 0))
+    timeout_ms = max(int(resolved or 1), 1) * 1000
+    return await sandbox.exec(command, timeout_ms=timeout_ms, **spawn_kwargs)
+
+
+def run_sync(
+    sandbox: Any,
+    command: str,
+    *,
+    cwd: Optional[str] = None,
+    env: Optional[Dict[str, str]] = None,
+    timeout_s: Optional[float] = None,
+) -> Any:
+    """Synchronous twin of :func:`run_async`."""
+    resolved = timeout_seconds_for(timeout_s)
+    spawn_kwargs: Dict[str, Any] = {}
+    if cwd:
+        spawn_kwargs["cwd"] = cwd
+    if env:
+        spawn_kwargs["env"] = env
+    if needs_spawn(resolved):
+        if resolved is not None:
+            spawn_kwargs["timeout_ms"] = max(int(resolved), 1) * 1000
+        proc = sandbox.process.spawn(command, **spawn_kwargs)
+        stdout, stderr = _collect_log_text(proc.logs())
+        exit_code = proc.wait()
+        return CommandResult(stdout, stderr, int(exit_code or 0))
+    timeout_ms = max(int(resolved or 1), 1) * 1000
+    return sandbox.exec(command, timeout_ms=timeout_ms, **spawn_kwargs)

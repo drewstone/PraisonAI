@@ -30,8 +30,11 @@ from ._tangle import (
     base_url_from,
     create_kwargs,
     file_entry_path,
+    fs_path,
     is_timeout_error,
+    run_async,
     sdk_available,
+    workdir_for,
 )
 
 logger = logging.getLogger(__name__)
@@ -112,9 +115,13 @@ class TangleSandbox:
         )
         try:
             self._sandbox = await self._client.create(**kwargs)
-            workdir = self.config.working_dir
-            if workdir and workdir not in (".", "/home/agent"):
-                await self._sandbox.exec(f"mkdir -p {shlex.quote(workdir)}")
+            workdir = workdir_for(self.config.working_dir)
+            if workdir not in (".", "/home/agent"):
+                await run_async(
+                    self._sandbox,
+                    f"mkdir -p {shlex.quote(workdir)}",
+                    timeout_s=30,
+                )
         except Exception:
             await self.stop()
             raise
@@ -159,7 +166,7 @@ class TangleSandbox:
             command,
             limits=limits,
             env=env,
-            working_dir=working_dir or self.config.working_dir,
+            working_dir=workdir_for(working_dir or self.config.working_dir),
             execution_id=str(uuid.uuid4()),
             started_at=time.time(),
         )
@@ -180,7 +187,7 @@ class TangleSandbox:
             command,
             limits=limits,
             env=env,
-            working_dir=working_dir or self.config.working_dir,
+            working_dir=workdir_for(working_dir or self.config.working_dir),
             execution_id=str(uuid.uuid4()),
             started_at=time.time(),
         )
@@ -195,13 +202,13 @@ class TangleSandbox:
         execution_id: str,
         started_at: float,
     ) -> SandboxResult:
-        timeout_ms = max(int(limits.timeout_seconds), 1) * 1000
         try:
-            result = await self._sandbox.exec(
+            result = await run_async(
+                self._sandbox,
                 command,
                 cwd=working_dir,
                 env=env,
-                timeout_ms=timeout_ms,
+                timeout_s=limits.timeout_seconds,
             )
             status = (
                 SandboxStatus.COMPLETED if result.exit_code == 0 else SandboxStatus.FAILED
@@ -250,7 +257,7 @@ class TangleSandbox:
 
         language = "bash" if is_shell_script(file_path) else "python"
         if args:
-            remote_path = f"/tmp/{uuid.uuid4().hex}_{os.path.basename(file_path)}"
+            remote_path = f"/home/agent/{uuid.uuid4().hex}_{os.path.basename(file_path)}"
             if not await self.write_file(remote_path, code):
                 return SandboxResult(
                     execution_id=str(uuid.uuid4()),
@@ -266,11 +273,12 @@ class TangleSandbox:
     async def write_file(self, path: str, content: Union[str, bytes]) -> bool:
         if not self._is_running:
             await self.start()
+        remote = fs_path(path)
         try:
             if isinstance(content, bytes):
-                await self._sandbox.fs.upload_data(path, content)
+                await self._sandbox.fs.upload_data(remote, content)
             else:
-                await self._sandbox.write(path, content)
+                await self._sandbox.write(remote, content)
             return True
         except Exception as exc:
             logger.error("Failed to write file %s: %s", path, exc)
@@ -279,8 +287,9 @@ class TangleSandbox:
     async def read_file(self, path: str) -> Optional[Union[str, bytes]]:
         if not self._is_running:
             await self.start()
+        remote = fs_path(path)
         try:
-            data = await self._sandbox.fs.download(path)
+            data = await self._sandbox.fs.download(remote)
             if isinstance(data, bytes):
                 try:
                     return data.decode("utf-8")
@@ -294,9 +303,10 @@ class TangleSandbox:
     async def list_files(self, path: str = "/") -> List[str]:
         if not self._is_running:
             await self.start()
+        remote = fs_path(path)
         try:
-            entries = await self._sandbox.fs.list(path)
-            return [file_entry_path(entry, path) for entry in entries]
+            entries = await self._sandbox.fs.list(remote)
+            return [file_entry_path(entry, remote) for entry in entries]
         except Exception:
             return []
 

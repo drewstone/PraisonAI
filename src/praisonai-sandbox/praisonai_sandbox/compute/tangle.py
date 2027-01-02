@@ -18,7 +18,10 @@ from praisonai_sandbox._tangle import (
     api_key_from,
     base_url_from,
     create_kwargs,
+    fs_path,
     is_timeout_error,
+    run_sync,
+    workdir_for,
 )
 from praisonai_sandbox.compute._sync_base import SyncComputeProvider
 
@@ -78,15 +81,15 @@ class TangleCompute(SyncComputeProvider):
         )
         sandbox = client.create(**kwargs)
         try:
-            workdir = getattr(config, "working_dir", None)
-            if workdir:
+            workdir = workdir_for(getattr(config, "working_dir", None))
+            if workdir not in (".", "/home/agent"):
                 import shlex
 
-                sandbox.exec(f"mkdir -p {shlex.quote(workdir)}")
+                run_sync(sandbox, f"mkdir -p {shlex.quote(workdir)}", timeout_s=30)
             if getattr(config, "packages", None):
                 self._install_packages_sync(sandbox, config.packages)
             for step in getattr(config, "setup", None) or []:
-                sandbox.exec(step)
+                run_sync(sandbox, step, cwd=workdir)
         except Exception:
             try:
                 sandbox.delete()
@@ -114,10 +117,11 @@ class TangleCompute(SyncComputeProvider):
         if not info:
             return {"stdout": "", "stderr": "Instance not found", "exit_code": -1}
         sandbox = info["sandbox"]
-        workdir = getattr(info.get("config"), "working_dir", None)
-        timeout_ms = max(int(timeout or 300), 1) * 1000
+        workdir = workdir_for(getattr(info.get("config"), "working_dir", None))
+        # Protocol default is 300s. 0 or a negative value means untimed.
+        timeout_s = None if timeout is None or int(timeout) <= 0 else int(timeout)
         try:
-            result = sandbox.exec(command, cwd=workdir, timeout_ms=timeout_ms)
+            result = run_sync(sandbox, command, cwd=workdir, timeout_s=timeout_s)
             return {
                 "stdout": result.stdout or "",
                 "stderr": result.stderr or "",
@@ -145,7 +149,7 @@ class TangleCompute(SyncComputeProvider):
         try:
             with open(local_path, "rb") as handle:
                 content = handle.read()
-            info["sandbox"].fs.upload_data(remote_path, content)
+            info["sandbox"].fs.upload_data(fs_path(remote_path), content)
             return True
         except Exception as exc:
             logger.error("[tangle_compute] upload failed: %s", exc)
@@ -156,7 +160,7 @@ class TangleCompute(SyncComputeProvider):
         if not info:
             return False
         try:
-            content = info["sandbox"].fs.download(remote_path)
+            content = info["sandbox"].fs.download(fs_path(remote_path))
             with open(local_path, "wb") as handle:
                 handle.write(content if isinstance(content, bytes) else str(content).encode())
             return True
@@ -212,10 +216,10 @@ class TangleCompute(SyncComputeProvider):
     def _install_packages_sync(self, sandbox, packages: Dict[str, list]) -> None:
         pip_pkgs = packages.get("pip", [])
         if pip_pkgs:
-            sandbox.exec("python3 -m pip install -q -- " + " ".join(pip_pkgs))
+            run_sync(sandbox, "python3 -m pip install -q -- " + " ".join(pip_pkgs))
         npm_pkgs = packages.get("npm", [])
         if npm_pkgs:
-            sandbox.exec("npm install -g -- " + " ".join(npm_pkgs))
+            run_sync(sandbox, "npm install -g -- " + " ".join(npm_pkgs))
         apt_pkgs = packages.get("apt", [])
         if apt_pkgs:
             # Ordinary sandbox shell has no sudo. Documented path is a private
