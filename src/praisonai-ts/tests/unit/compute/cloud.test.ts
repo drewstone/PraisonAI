@@ -13,6 +13,7 @@ import { ComputeToolPlace, DockerCompute, LocalCompute, registerComputeProvider 
 import { DaytonaCompute } from '../../../src/compute/daytona';
 import { E2BCompute } from '../../../src/compute/e2b';
 import { ModalCompute } from '../../../src/compute/modal';
+import { TangleCompute } from '../../../src/compute/tangle';
 import { writeTimeoutCommand } from '../../helpers/linux-timeout';
 import { removeFolder } from '../../helpers/remove-folder';
 
@@ -58,6 +59,26 @@ jest.mock('e2b', () => ({
         },
       };
     },
+  },
+}), { virtual: true });
+
+const tangleCalls: any[] = [];
+jest.mock('@tangle-network/sandbox', () => ({
+  Sandbox: class {
+    constructor(params: any) { tangleCalls.push(['client', params]); }
+    async create(options: any) {
+      tangleCalls.push(['create', options]);
+      return {
+        id: 'tangle-1',
+        async exec(command: string, o: any) {
+          tangleCalls.push(['exec', command, o]);
+          const r = shell(command, { cwd: o?.cwd, env: o?.env, timeoutMs: o?.timeoutMs });
+          if (r.late) throw Object.assign(new Error('command timed out'), { name: 'TimeoutError', code: 'TIMEOUT' });
+          return { stdout: r.stdout, stderr: r.stderr, exitCode: r.exitCode };
+        },
+        async delete() { tangleCalls.push(['delete']); },
+      };
+    }
   },
 }), { virtual: true });
 
@@ -204,6 +225,35 @@ itOnUnix('Modal: runs commands with the time limit inside the sandbox', async ()
   await modal.shutdown(id);
   expect(modalCalls.at(-1)).toEqual(['terminate']);
   expect(JSON.stringify(modal)).not.toContain('as-1');
+});
+
+describe('Tangle', () => {
+  itOnUnix('creates an agentless sandbox, runs commands and deletes it', async () => {
+    tangleCalls.length = 0;
+    const tangle = new TangleCompute({ apiKey: 'sk-tan-test' });
+    const { id } = await tangle.provision({ image: 'universal', cpu: 2, memoryMb: 4096, env: { WHO: 'you' }, idleTimeoutS: 120 });
+    expect(tangleCalls[0]).toEqual(['client', { apiKey: 'sk-tan-test', baseUrl: 'https://sandbox.tangle.tools' }]);
+    expect(tangleCalls[1][0]).toBe('create');
+    expect(tangleCalls[1][1]).toMatchObject({
+      agent: false,
+      environment: 'universal',
+      env: { WHO: 'you' },
+      resources: { cpuCores: 2, memoryMB: 4096 },
+      idleTimeoutSeconds: 120,
+      deleteAfterStoppedSeconds: 120,
+    });
+    expect(await tangle.execute(id, 'echo "hi $WHO"')).toMatchObject({ stdout: 'hi you\n', exitCode: 0, timedOut: false });
+    expect(await tangle.execute(id, 'sleep 5', { timeoutSeconds: 0.2 })).toMatchObject({ exitCode: null, timedOut: true });
+    await tangle.shutdown(id);
+    expect(tangleCalls.at(-1)).toEqual(['delete']);
+    expect(JSON.stringify(tangle)).not.toContain('sk-tan-test');
+  });
+
+  it('says what is missing without a key', async () => {
+    const tangle = new TangleCompute({ apiKey: '' });
+    expect(await tangle.isAvailable()).toBe(false);
+    await expect(tangle.provision()).rejects.toThrow(/TANGLE_API_KEY/);
+  });
 });
 
 it('Modal without credentials says so, and does not wait for an answer', async () => {

@@ -19,6 +19,7 @@
     "chalk": false,
     "cli-table3": false,
     "e2b": false,
+    "@tangle-network/sandbox": false,
     "figlet": false,
     "modal": false,
     "mongodb": false,
@@ -939,6 +940,7 @@
     "cli-table3": "*",
     "cors": "*",
     "e2b": "*",
+    "@tangle-network/sandbox": "*",
     "eventsource": "*",
     "express": "*",
     "figlet": "*",
@@ -1050,6 +1052,9 @@
       "optional": true
     },
     "e2b": {
+      "optional": true
+    },
+    "@tangle-network/sandbox": {
       "optional": true
     },
     "eventsource": {

@@ -13,6 +13,7 @@ __all__ = [
     "ModalCompute",
     "FlyioCompute",
     "TenkiCompute",
+    "TangleCompute",
 ]
 
 
@@ -38,4 +39,7 @@ def __getattr__(name):
     if name == "TenkiCompute":
         from .tenki import TenkiCompute
         return TenkiCompute
+    if name == "TangleCompute":
+        from .tangle import TangleCompute
+        return TangleCompute
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

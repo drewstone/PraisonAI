@@ -30,4 +30,5 @@ export const BUILTIN_COMPUTE: Readonly<Record<string, () => ComputeProvider>> = 
   e2b: () => new LazyCompute('e2b', 'E2B_API_KEY', async () => new (await import('./e2b')).E2BCompute()),
   modal: () => new LazyCompute('modal', "the 'modal' package, and MODAL_TOKEN_ID with MODAL_TOKEN_SECRET or ~/.modal.toml",
     async () => new (await import('./modal')).ModalCompute()),
+  tangle: () => new LazyCompute('tangle', 'TANGLE_API_KEY', async () => new (await import('./tangle')).TangleCompute()),
 };

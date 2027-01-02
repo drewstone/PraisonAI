@@ -17,7 +17,7 @@ from __future__ import annotations
 
 __all__ = [
     "DockerCompute", "E2BCompute", "ModalCompute", "DaytonaCompute",
-    "FlyioCompute", "TenkiCompute", "LocalCompute", "SyncComputeProvider",
+    "FlyioCompute", "TenkiCompute", "TangleCompute", "LocalCompute", "SyncComputeProvider",
 ]
 
 
@@ -30,6 +30,7 @@ def __getattr__(name: str):
         "DaytonaCompute": ".daytona",
         "FlyioCompute": ".flyio",
         "TenkiCompute": ".tenki",
+        "TangleCompute": ".tangle",
         "LocalCompute": ".local",
         "SyncComputeProvider": "._sync_base",
     }

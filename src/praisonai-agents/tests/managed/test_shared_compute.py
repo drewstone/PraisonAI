@@ -82,7 +82,7 @@ def test_resolve_compute_passthrough_and_errors():
 
 
 def test_known_provider_names_listed():
-    for name in ("docker", "e2b", "modal", "daytona", "flyio", "local"):
+    for name in ("docker", "e2b", "modal", "daytona", "flyio", "tenki", "tangle", "local"):
         assert name in available_providers()
 
 

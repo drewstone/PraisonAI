@@ -18,6 +18,7 @@ _EXTRA_HINTS = {
     "modal": 'pip install "praisonai-sandbox[modal]"',
     "daytona": 'pip install "praisonai-sandbox[daytona]"',
     "novita": 'pip install "praisonai-sandbox[novita]"',
+    "tangle": 'pip install "praisonai-sandbox[tangle]"',
 }
 
 # Backend -> (import name of its package, environment variable with its key)
@@ -25,6 +26,7 @@ _BACKEND_NEEDS = {
     "e2b": ("e2b_code_interpreter", "E2B_API_KEY"),
     "novita": ("novita_sandbox", "NOVITA_API_KEY"),
     "daytona": ("daytona_sdk", "DAYTONA_API_KEY"),
+    "tangle": ("tangle_sandbox", "TANGLE_API_KEY"),
     "modal": ("modal", None),
     "ssh": ("asyncssh", None),
     "sandlock": ("sandlock", None),

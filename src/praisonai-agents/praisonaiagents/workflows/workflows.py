@@ -1501,7 +1501,7 @@ class AgentFlow:
     # REMOTE EXECUTION
     # ============================================================
     # Union[str, ComputeProviderProtocol] - where each step's shell/file tools
-    # run: "docker", "e2b", "modal", "daytona", "flyio", "tenki", "local",
+    # run: "docker", "e2b", "modal", "daytona", "flyio", "tenki", "tangle", "local",
     # "subprocess", "sandlock", "ssh", "novita".
     # Every step shares ONE sandbox and one working directory, so a file written
     # by one step is visible to later steps. Orchestration -- routing, parallel,

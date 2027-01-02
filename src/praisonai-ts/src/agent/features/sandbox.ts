@@ -163,7 +163,7 @@ const isSubprocess = (type = '') => ['subprocess', 'local'].includes(type.toLowe
 const runners = new Map<string, (config: SandboxConfig) => SandboxRunner>();
 
 /** Sandbox types that run on the compute provider of the same name. */
-const COMPUTE_SANDBOXES = ['docker', 'daytona', 'e2b', 'modal'];
+const COMPUTE_SANDBOXES = ['docker', 'daytona', 'e2b', 'modal', 'tangle'];
 
 /** The runner for a compute provider. compute/ is loaded by the first call, so it stays off the agent's own graph. */
 export function computeRunner(sandboxType: string): SandboxRunner {

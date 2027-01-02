@@ -1,7 +1,7 @@
 /**
  * Compute providers: where an agent's tools run.
  *
- * Local, Docker, Daytona, E2B and Modal ship here, and the registry is open, so
+ * Local, Docker, Daytona, E2B, Modal and Tangle ship here, and the registry is open, so
  * another one can be added without touching callers. To configure a cloud
  * provider, import its class: `import { E2BCompute } from 'praisonai/compute/e2b'`.
  *

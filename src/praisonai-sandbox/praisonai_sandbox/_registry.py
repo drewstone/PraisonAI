@@ -50,6 +50,11 @@ def _novita_loader():
     return NovitaSandbox
 
 
+def _tangle_loader():
+    from .tangle import TangleSandbox
+    return TangleSandbox
+
+
 # Built-in sandbox types with lazy loading
 _BUILTIN_SANDBOXES = {
     "docker": _docker_loader,
@@ -60,6 +65,7 @@ _BUILTIN_SANDBOXES = {
     "daytona": _daytona_loader,
     "e2b": _e2b_loader,
     "novita": _novita_loader,
+    "tangle": _tangle_loader,
 }
 
 

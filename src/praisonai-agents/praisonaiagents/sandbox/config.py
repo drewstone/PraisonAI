@@ -177,6 +177,14 @@ class SandboxConfig:
         )
 
     @classmethod
+    def tangle(cls) -> "SandboxConfig":
+        """Create a Tangle sandbox configuration."""
+        return cls(
+            sandbox_type="tangle",
+            working_dir="/home/agent",
+        )
+
+    @classmethod
     def capsule(cls) -> "SandboxConfig":
         """Create a Capsule sandbox configuration.
 

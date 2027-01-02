@@ -33,6 +33,7 @@ _PLACE_WORDS = {
     "daytona": "a Daytona cloud sandbox",
     "flyio": "a Fly.io machine",
     "tenki": "a Tenki cloud sandbox",
+    "tangle": "a Tangle cloud sandbox",
     "novita": "a Novita cloud sandbox",
     "ssh": "a remote machine over SSH",
     "anthropic": "Anthropic's cloud",
