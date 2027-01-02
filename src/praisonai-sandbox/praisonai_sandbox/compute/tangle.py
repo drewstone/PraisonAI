@@ -77,15 +77,22 @@ class TangleCompute(SyncComputeProvider):
             },
         )
         sandbox = client.create(**kwargs)
-        workdir = getattr(config, "working_dir", None)
-        if workdir:
-            import shlex
+        try:
+            workdir = getattr(config, "working_dir", None)
+            if workdir:
+                import shlex
 
-            sandbox.exec(f"mkdir -p {shlex.quote(workdir)}")
-        if getattr(config, "packages", None):
-            self._install_packages_sync(sandbox, config.packages)
-        for step in getattr(config, "setup", None) or []:
-            sandbox.exec(step)
+                sandbox.exec(f"mkdir -p {shlex.quote(workdir)}")
+            if getattr(config, "packages", None):
+                self._install_packages_sync(sandbox, config.packages)
+            for step in getattr(config, "setup", None) or []:
+                sandbox.exec(step)
+        except Exception:
+            try:
+                sandbox.delete()
+            except Exception as exc:
+                logger.warning("[tangle_compute] cleanup after failed provision: %s", exc)
+            raise
 
         self._sandboxes[instance_id] = {
             "sandbox": sandbox,

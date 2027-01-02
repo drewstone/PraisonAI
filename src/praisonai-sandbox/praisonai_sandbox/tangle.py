@@ -110,10 +110,14 @@ class TangleSandbox:
             metadata={"praisonai": "sandbox", **(self.config.metadata or {})},
             runtime=(self.config.metadata or {}).get("tangle_runtime"),
         )
-        self._sandbox = await self._client.create(**kwargs)
-        workdir = self.config.working_dir
-        if workdir and workdir not in (".", "/home/agent"):
-            await self._sandbox.exec(f"mkdir -p {shlex.quote(workdir)}")
+        try:
+            self._sandbox = await self._client.create(**kwargs)
+            workdir = self.config.working_dir
+            if workdir and workdir not in (".", "/home/agent"):
+                await self._sandbox.exec(f"mkdir -p {shlex.quote(workdir)}")
+        except Exception:
+            await self.stop()
+            raise
         self._is_running = True
         logger.info("Tangle sandbox initialized")
 

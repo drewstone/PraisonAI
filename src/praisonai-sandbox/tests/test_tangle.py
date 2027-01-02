@@ -90,6 +90,26 @@ class TestTangleSandbox:
         assert sandbox._sandbox is box
 
     @pytest.mark.asyncio
+    @patch.dict(os.environ, {"TANGLE_API_KEY": "sk-tan-test"})
+    async def test_start_deletes_sandbox_when_workdir_setup_fails(self):
+        sandbox = TangleSandbox()
+        box = AsyncMock()
+        box.exec = AsyncMock(side_effect=RuntimeError("mkdir failed"))
+        box.delete = AsyncMock()
+        client = MagicMock()
+        client.create = AsyncMock(return_value=box)
+        client.close = AsyncMock()
+
+        with patch("tangle_sandbox.AsyncSandbox", return_value=client):
+            with pytest.raises(RuntimeError, match="mkdir failed"):
+                await sandbox.start()
+
+        box.delete.assert_awaited_once()
+        client.close.assert_awaited_once()
+        assert not sandbox._is_running
+        assert sandbox._sandbox is None
+
+    @pytest.mark.asyncio
     async def test_execute_python(self):
         sandbox = TangleSandbox()
         sandbox._is_running = True
@@ -210,6 +230,43 @@ class TestTangleCompute:
         compute._shutdown_sync(info.instance_id)
         sandbox.delete.assert_called_once()
         assert info.instance_id not in compute._sandboxes
+
+    def test_provision_deletes_sandbox_when_setup_fails(self):
+        compute = TangleCompute(api_key="sk-tan-test")
+        sandbox = MagicMock()
+        sandbox.id = "sbx_fail"
+        sandbox.exec.side_effect = RuntimeError("setup failed")
+        sandbox.delete = MagicMock()
+        client = MagicMock()
+        client.create.return_value = sandbox
+        compute._client = client
+
+        with pytest.raises(RuntimeError, match="setup failed"):
+            compute._provision_sync(ComputeConfig(setup=["false"]))
+
+        sandbox.delete.assert_called_once()
+        assert compute._sandboxes == {}
+
+    def test_upload_and_download(self, tmp_path):
+        compute = TangleCompute(api_key="sk-tan-test")
+        sandbox = MagicMock()
+        sandbox.id = "sbx_1"
+        sandbox.exec.return_value = _exec_result()
+        sandbox.fs.upload_data = MagicMock()
+        sandbox.fs.download = MagicMock(return_value=b"payload")
+        client = MagicMock()
+        client.create.return_value = sandbox
+        compute._client = client
+
+        info = compute._provision_sync(ComputeConfig())
+        local = tmp_path / "in.txt"
+        local.write_bytes(b"payload")
+        assert compute._upload_sync(info.instance_id, str(local), "/workspace/in.txt") is True
+        sandbox.fs.upload_data.assert_called_once_with("/workspace/in.txt", b"payload")
+
+        out = tmp_path / "out.txt"
+        assert compute._download_sync(info.instance_id, "/workspace/in.txt", str(out)) is True
+        assert out.read_bytes() == b"payload"
 
     def test_missing_instance(self):
         compute = TangleCompute(api_key="sk-tan-test")
